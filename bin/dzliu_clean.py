@@ -1,74 +1,119 @@
 #!/usr/bin/env python
-# 
-# This needs to be run in CASA
-# 
-# CASA modules/functions used:
-#     tb, casalog, mstransform, inp, saveinputs, exportfits, tclean
-# 
-# Example:
-#     sys.path.append('/Users/dzliu/Cloud/Github/Crab.Toolkit.CASA/lib/python')
-#     import dzliu_clean; reload(dzliu_clean); dzliu_clean.dzliu_clean(dataset_ms)
-# 
-# Notes:
-#     20200312: numpy too old in CASA 5. np.full not there yet. 
-#     20210218: added max_imsize, restoringbeam='common'
-#     20210315: added fix_zero_rest_frequency
+# -*- coding: utf-8 -*-
+"""Easy to run CASA tclean.
+
+Notes
+-----
+CASA modules/functions used:
+    tb, casalog, mstransform, inp, saveinputs, exportfits, tclean
+
+Functions
+---------
+This code contains following functions (not a complete list):
+
+- dzliu_clean
+
+Last updates
+------------
+- 2020-03-12: numpy too old in CASA 5. np.full not there yet. 
+- 2021-02-18: added max_imsize, restoringbeam='common'
+- 2021-03-15: added fix_zero_rest_frequency
+- 2021-06-10: fixed CASA 6 import issue
+- 2022-06-15: updating to use "dzliu_clean_utils.py"
+- 2025-11-02: added uvtaper
+- 2026-06-10: multifield
+
+Example
+-------
+Example commands to run this code::
+
+    import os, sys
+    sys.path.append(os.path.expanduser('~/Cloud/Github/Crab.Toolkit.CASA/lib/python'))
+    import dzliu_clean
+    #reload(dzliu_clean) #importlib.reload(dzliu_clean)
+    dzliu_clean.dzliu_clean('my_dataset.ms', make_line_cube=True, make_continuum=True)
+
+"""
 # 
 from __future__ import print_function
 import os, sys, re, json, copy, timeit, shutil
 import numpy as np
 try:
-    from taskinit import casalog, tbtool, tb #, ms, iatool
+    from astropy.io import fits
 except:
-    from casatasks import casalog
-    from casatools import table
-    tbtool = table
-    tb = tbtool()
-#from taskinit import casac
-#tb = casac.table
-#from __casac__.table import table as tb
-#from recipes import makepb, pixelmask2cleanmask
+    import pyfits as fits
 try:
-    import casadef
+    #from taskinit import casalog, tb #, ms, iatool
+    #from taskinit import casac
+    #tb = casac.table
+    #from __casac__.table import table as tb
+    #from recipes import makepb, pixelmask2cleanmask
+    try:
+        import casadef
+        casa_version_str = casadef.casa_version
+    except:
+        from casatools import utils as casatools_utils
+        casa_version_str = casatools_utils.utils().version_string().replace('-','.')
+    def _version_tuple(version_str):
+        return tuple(map(int, (version_str.split("."))))
+    def _version_less_than(version_str, compared_version_str):
+        return _version_tuple(version_str) < _version_tuple(compared_version_str)
+    def _version_greater_equal(version_str, compared_version_str):
+        return _version_tuple(version_str) >= _version_tuple(compared_version_str)
+    if _version_less_than(casa_version_str, '6.0.0'):
+        from taskinit import casalog, tb #, ms, iatool
+        #from __main__ import default, inp, saveinputs
+        ##import task_tclean; task_tclean.tclean # this is what tclean.py calls
+        ##import tclean
+        ##import tclean_cli
+        from tclean_cli import tclean_cli_
+        tclean = tclean_cli_()
+        from mstransform_cli import mstransform_cli_
+        mstransform = mstransform_cli_()
+        from exportfits_cli import exportfits_cli_
+        exportfits = exportfits_cli_()
+        from concat_cli import concat_cli_
+        concat = concat_cli_()
+        from split_cli import split_cli_
+        split = split_cli_()
+        from imstat_cli import imstat_cli_
+        imstat = imstat_cli_()
+        from impbcor_cli import impbcor_cli_
+        impbcor = impbcor_cli_()
+        from imsmooth_cli import imsmooth_cli_
+        imsmooth = imsmooth_cli_()
+    else:
+        # see CASA 6 updates here: https://alma-intweb.mtk.nao.ac.jp/~eaarc/UM2018/presentation/Nakazato.pdf
+        # see CASA 6 usage here: https://casa.nrao.edu/casadocs/casa-5.6.0/introduction/casa6-installation-and-usage
+        # see CASA 6 APIs: https://casadocs.readthedocs.io/en/stable/api/tt/casatools.table.html
+        #from casatools import imager as imtool
+        from casatools import table as casatools_table
+        tb = casatools_table()
+        #from casatasks import listobs
+        from casatasks import casalog
+        from casatasks import tclean, mstransform, exportfits, concat, split, imstat, impbcor, imsmooth
+        casalog.post('CASA version >= 6', 'INFO')
+        #from casatasks import sdbaseline
+        #from casatools import ia
 except:
-    import casatools
-    class CasaDef():
-        def __init__(self):
-            #self.casa_version = casatools.version_string()
-            self.casa_version = '.'.join(list(map(str, casatools.version())))
-    casadef = CasaDef()
-def version_tuple(version_str):
-    return tuple(map(int, (version_str.split("."))))
-def version_less_than(version_str, compared_version_str):
-    return version_tuple(version_str) < version_tuple(compared_version_str)
-def version_greater_equal(version_str, compared_version_str):
-    return version_tuple(version_str) >= version_tuple(compared_version_str)
-if version_less_than(casadef.casa_version, '6.0.0'):
-    #from __main__ import default, inp, saveinputs
-    ##import task_tclean; task_tclean.tclean # this is what tclean.py calls
-    ##import tclean
-    ##import tclean_cli
-    from tclean_cli import tclean_cli_
-    tclean = tclean_cli_()
-    from mstransform_cli import mstransform_cli_
-    mstransform = mstransform_cli_()
-    from exportfits_cli import exportfits_cli_
-    exportfits = exportfits_cli_()
-    from concat_cli import concat_cli_
-    concat = concat_cli_()
-    from split_cli import split_cli_
-    split = split_cli_()
-    from imstat_cli import imstat_cli_
-    imstat = imstat_cli_()
-    from impbcor_cli import impbcor_cli_
-    impbcor = impbcor_cli_()
-    from imsmooth_cli import imsmooth_cli_
-    imsmooth = imsmooth_cli_()
-else:
-    # see CASA 6 updates here: https://alma-intweb.mtk.nao.ac.jp/~eaarc/UM2018/presentation/Nakazato.pdf
-    from casatasks import tclean, mstransform, exportfits, concat, split, imstat, impbcor, imsmooth
-    #from casatasks import sdbaseline
-    #from casatools import ia
+    print('Error! Could not import taskinit and other CASA modules!')
+    pass
+
+
+
+# 
+# add script path to sys.path
+# 
+script_path = os.path.dirname(os.path.abspath(__file__))
+if script_path not in sys.path:
+    sys.path.append(script_path)
+
+
+
+# 
+# import dzliu_clean_utils
+# 
+from dzliu_clean_utils import (get_optimized_imsize, get_datacolumn, get_antenn_diameter, get_field_names, get_field_phasecenters)
 
 
 
@@ -114,7 +159,8 @@ class NumpyEncoder(json.JSONEncoder):
             return float(obj)
         elif isinstance(obj, np.ndarray):
             return obj.tolist()
-        return json.JSONEncoder.default(self, obj)
+        return super(NumpyEncoder, self).default(obj)
+
 
 
 
@@ -232,203 +278,6 @@ def encodeSpwChannelSelection(input_spw_chan_selection):
 
 
 
-# 
-# def get_optimized_imsize
-# 
-def get_optimized_imsize(imsize, return_decomposed_factors = False):
-    # 
-    # No CASA module/function used here.
-    # 
-    #set_casalog_origin('get_optimized_imsize')
-    # 
-    # try to make imsize be even and only factorizable by 2,3,5,7
-    imsize = int(imsize)
-    decomposed_factors = []
-    # 
-    # if imsize is 1, then return it
-    if imsize == 1:
-        if return_decomposed_factors == True:
-            return 1, [1]
-        else:
-            return 1
-    # 
-    # make it even
-    if imsize % 2 != 0:
-        imsize += 1
-    # 
-    # factorize by 2,3,5,7
-    for k in [2, 3, 5, 7]:
-        while imsize % k == 0:
-            imsize = int(imsize / k)
-            decomposed_factors.append(k)
-    # 
-    # make the non-factorizable number factorizable by 2, 3, 5, or 7
-    while imsize != 1 and int( np.prod( [ (imsize % k) for k in [2, 3, 5, 7] ] ) ) != 0:
-        # as long as it is factorizable by any of the [2, 3, 5, 7], the mod ("%") will be zero, so the product will also be zero
-        #print('imsize', imsize, '(imsize % k)', [ (imsize % k) for k in [2, 3, 5, 7] ], 
-        #                               np.prod( [ (imsize % k) for k in [2, 3, 5, 7] ] ) )
-        imsize += 1
-        #print('imsize', imsize, '(imsize % k)', [ (imsize % k) for k in [2, 3, 5, 7] ], 
-        #                               np.prod( [ (imsize % k) for k in [2, 3, 5, 7] ] ) )
-        
-    # 
-    imsize2, decomposed_factors2 = get_optimized_imsize(imsize, return_decomposed_factors = True)
-    # 
-    imsize = imsize2
-    # 
-    decomposed_factors.extend(decomposed_factors2)
-    # 
-    if return_decomposed_factors == True:
-        return np.prod(decomposed_factors), decomposed_factors
-    else:
-        return np.prod(decomposed_factors)
-
-
-
-# 
-# def get antenna diameter
-# 
-def get_antenn_diameter(vis):
-    # 
-    # Requires CASA module/function tb.
-    # 
-    set_casalog_origin('get_antenn_diameter')
-    # 
-    tb.open(vis+os.sep+'ANTENNA')
-    ant_names = tb.getcol('NAME')
-    ant_diams = tb.getcol('DISH_DIAMETER') # meter
-    tb.close()
-    # 
-    minantdiam = np.min(ant_diams) # meter
-    print2('ant_diams = %s'%(ant_diams))
-    print2('minantdiam = %s [m]'%(minantdiam))
-    # 
-    restore_casalog_origin()
-    # 
-    return minantdiam
-
-
-
-# 
-# def get field phasecenters
-#
-def get_field_phasecenters(vis, galaxy_name = '', column_name = 'DELAY_DIR'):
-    """
-    Get Measurement Set phase centers ('DELAY_DIR'). 
-    
-    Return 3 lists: matched_field_name, matched_field_indices, and matched_field_phasecenters. 
-    
-    The 3rd return is a list of two lists: a RA_deg and a Dec_deg list.
-    
-    If galaxy_name is '', then all field phase centers will be returned.
-    """
-    #
-    # Requires CASA module/function tb.
-    #
-    set_casalog_origin('get_field_phasecenters')
-    #
-    tb.open(vis+os.sep+'FIELD')
-    field_names = tb.getcol('NAME')
-    field_phasecenters = [tb.getcell(column_name, i) for i in range(tb.nrows())] # rad,rad
-    tb.close()
-    #
-    if galaxy_name != '':
-        galaxy_name_cleaned = re.sub(r'[^a-zA-Z0-9]', r'', galaxy_name).lower() #<TODO># What if someone use "_" as a field name?
-    else:
-        galaxy_name_cleaned = '' # if the user has input an empty string, then we will get all fields in this vis data.
-    #
-    matched_field_name = ''
-    matched_field_indices = []
-    matched_field_phasecenters = []
-    for i, field_name in enumerate(field_names):
-        # find galaxy_name in field_names:
-        field_name_cleaned = re.sub(r'[^a-zA-Z0-9]', r'', field_name).lower()
-        field_RA_rad, field_Dec_rad = field_phasecenters[i]
-        field_RA_rad = field_RA_rad[0]
-        field_Dec_rad = field_Dec_rad[0]
-        if field_RA_rad < 0:
-            field_RA_rad += 2.0 * np.pi
-        field_RA_deg = field_RA_rad / np.pi * 180.0
-        field_Dec_deg = field_Dec_rad / np.pi * 180.0
-        if galaxy_name_cleaned == '' or field_name_cleaned.startswith(galaxy_name_cleaned):
-            matched_field_name = field_name
-            matched_field_indices.append(i)
-            matched_field_phasecenters.append([field_RA_deg, field_Dec_deg])
-    #
-    if '' == matched_field_name:
-        raise ValueError('Error! Target source %s was not found in the "FIELD" table of the input vis "%s"!'%(galaxy_name, vis))
-    #
-    matched_field_indices = np.array(matched_field_indices)
-    matched_field_phasecenters = np.array(matched_field_phasecenters).T # two columns, nrows
-    # 
-    restore_casalog_origin()
-    # 
-    return matched_field_name, matched_field_indices, matched_field_phasecenters
-
-
-
-# 
-# def get spectral windows
-#
-def get_spectral_windows(vis, user_min_freq=None, user_max_freq=None):
-    """
-    Get Measurement Set spectral windows ('SPECTRAL_WINDOW'). 
-    
-    Return 3 lists: matched_spw_index, matched_spw_num_chan, matched_spw_freq_min_max
-    
-    The 2nd return is a list of two-element list: a min and a max.
-    
-    Options:
-        user_min_freq, select spw that contains channels with frequency above this value, in Hz.
-        user_max_freq, select spw that contains channels with frequency below this value, in Hz.
-    
-    """
-    #
-    # Requires CASA module/function tb.
-    #
-    set_casalog_origin('get_spectral_windows')
-    #
-    tb.open(vis+os.sep+'SPECTRAL_WINDOW')
-    matched_spw_index = []
-    matched_spw_num_chan = []
-    matched_spw_freq_min_max = []
-    for i in range(tb.nrows()):
-        num_chan = tb.getcell('NUM_CHAN', i)
-        chan_freq = tb.getcell('CHAN_FREQ', i)
-        min_freq = np.min(chan_freq)
-        max_freq = np.max(chan_freq)
-        if user_min_freq is not None:
-            if max_freq < user_min_freq:
-                continue
-        if user_max_freq is not None:
-            if min_freq > user_max_freq:
-                continue
-        matched_spw_index.append(i)
-        matched_spw_num_chan.append(num_chan)
-        matched_spw_freq_min_max.append([min_freq, max_freq])
-    tb.close()
-    return matched_spw_index, matched_spw_num_chan, matched_spw_freq_min_max
-
-
-
-
-def get_datacolumn(vis):
-    # 
-    # Requires CASA module/function tb.
-    # 
-    set_casalog_origin('get_datacolumn')
-    # 
-    tb.open(vis)
-    if 'CORRECTED_DATA' in tb.colnames():
-        datacolumn = 'CORRECTED'
-    else:
-        datacolumn = 'DATA'
-    tb.close()
-    # 
-    restore_casalog_origin()
-    # 
-    return datacolumn
-
 
 
 
@@ -442,7 +291,10 @@ def fix_zero_rest_frequency(vis):
     tb.open(vis+os.sep+'SOURCE')
     if 'REST_FREQUENCY' in tb.colnames():
         for i in range(tb.nrows()):
-            rest_frequency_cell_data = tb.getcell('REST_FREQUENCY', i)
+            try:
+                rest_frequency_cell_data = tb.getcell('REST_FREQUENCY', i)
+            except:
+                rest_frequency_cell_data = None # 20241218
             if rest_frequency_cell_data is not None:
                 #print2('Checking REST_FREQUENCY column: %s'%(re.sub(r'\s+', r' ', str(rest_frequency_column_data))))
                 if np.any(np.isclose(np.array([rest_frequency_cell_data]), 0)):
@@ -1149,7 +1001,10 @@ def arcsec2float(arcsec_str):
 # 
 def prepare_clean_parameters(vis, imagename, imcell = None, imsize = None, niter = 30000, calcres = True, calcpsf = True, 
                              phasecenter = '', field = '', pbmask = 0.2, pblimit = 0.1, threshold = 0.0, specmode = 'cube', 
-                             beamsize = '', max_imsize = None, robust = 2.0, reffreq = None, uvtaper = []):
+                             beamsize = '', max_imsize = None, 
+                             weighting = 'natural', robust = 2.0, uvtaper = [],
+                             reffreq = None, 
+                            ):
     # 
     # Requires CASA module/function tb.
     # 
@@ -1276,6 +1131,39 @@ def prepare_clean_parameters(vis, imagename, imcell = None, imsize = None, niter
             # 
         else:
             imcell_arcsec = arcsec2float(imcell)
+
+    # 
+    # get field and phase centers
+    # 
+    matched_field_name, matched_field_indices, matched_field_phasecenters = get_field_phasecenters(vis, field)
+    matched_field_min_RA_deg = np.min(matched_field_phasecenters[0, :])
+    matched_field_max_RA_deg = np.max(matched_field_phasecenters[0, :])
+    matched_field_min_Dec_deg = np.min(matched_field_phasecenters[1, :])
+    matched_field_max_Dec_deg = np.max(matched_field_phasecenters[1, :])
+    print2('matched_field_min_RA_deg = %s'%(matched_field_min_RA_deg))
+    print2('matched_field_max_RA_deg = %s'%(matched_field_max_RA_deg))
+    print2('matched_field_min_Dec_deg = %s'%(matched_field_min_Dec_deg))
+    print2('matched_field_max_Dec_deg = %s'%(matched_field_max_Dec_deg))
+    print2('matched_field_indices = %s'%(str(matched_field_indices)))
+    #print('matched_field_phasecenters.shape', matched_field_phasecenters.shape)
+    #print('matched_field_phasecenters:', matched_field_phasecenters)
+    #raise NotImplementedError()
+    matched_field_RA_str = ['%.6f'%(t) for t in matched_field_phasecenters[0, :]]
+    matched_field_Dec_str = ['%.6f'%(t) for t in matched_field_phasecenters[1, :]]
+    unique_field_RA_str = list(set(matched_field_RA_str))
+    unique_field_Dec_str = list(set(matched_field_Dec_str))
+    print2('unique_field_RA_str = %s'%(str(unique_field_RA_str)))
+    print2('unique_field_Dec_str = %s'%(str(unique_field_Dec_str)))
+    multifield = False
+    if len(matched_field_indices) > 1 and (len(unique_field_RA_str) > 1 or len(unique_field_Dec_str) > 1):
+        multifield = True
+    print2('multifield = %s'%(multifield))
+    if phasecenter == '':
+        if multifield:
+            mosaic_center_RA_deg = (matched_field_min_RA_deg + matched_field_max_RA_deg) / 2.0
+            mosaic_center_Dec_deg = (matched_field_min_Dec_deg + matched_field_max_Dec_deg) / 2.0
+            phasecenter = 'J2000 %.6fdeg %.6fdeg'%(mosaic_center_RA_deg, mosaic_center_Dec_deg)
+            print2('phasecenter = %s (recentered for multifield)'%(phasecenter))
         
     # 
     # check imsize
@@ -1286,26 +1174,11 @@ def prepare_clean_parameters(vis, imagename, imcell = None, imsize = None, niter
         # 
         minantdiam = get_antenn_diameter(vis)
         # 
-        # get field and phase centers
-        # 
-        matched_field_name, matched_field_indices, matched_field_phasecenters = get_field_phasecenters(vis, field)
-        matched_field_min_RA_deg = np.min(matched_field_phasecenters[0, :])
-        matched_field_max_RA_deg = np.max(matched_field_phasecenters[0, :])
-        matched_field_min_Dec_deg = np.min(matched_field_phasecenters[1, :])
-        matched_field_max_Dec_deg = np.max(matched_field_phasecenters[1, :])
-        #print('matched_field_phasecenters.shape', matched_field_phasecenters.shape)
-        #print('matched_field_phasecenters:', matched_field_phasecenters)
-        #raise NotImplementedError()
-        # 
         # calc primary beam
         # 
         pribeam = 1.13  * (2.99792458e8 / ref_freq_Hz / minantdiam / np.pi * 180.0 ) # in units of degrees, see -- https://help.almascience.org/index.php?/Knowledgebase/Article/View/90
         print2('minantdiam = %s [meter]'%(minantdiam))
         print2('pribeam = %s [arcsec]'%(pribeam * 3600.0))
-        print2('matched_field_min_RA_deg = %s'%(matched_field_min_RA_deg))
-        print2('matched_field_max_RA_deg = %s'%(matched_field_max_RA_deg))
-        print2('matched_field_min_Dec_deg = %s'%(matched_field_min_Dec_deg))
-        print2('matched_field_max_Dec_deg = %s'%(matched_field_max_Dec_deg))
         imsize_RA_deg = (matched_field_max_RA_deg - matched_field_min_RA_deg) * np.cos(np.deg2rad((matched_field_max_Dec_deg+matched_field_min_Dec_deg)/2.0)) + 2.0*pribeam
         imsize_Dec_deg = (matched_field_max_Dec_deg - matched_field_min_Dec_deg) + 2.0*pribeam
         imsize_RA = imsize_RA_deg / (imcell_arcsec / 3600.0) # pixels
@@ -1358,11 +1231,11 @@ def prepare_clean_parameters(vis, imagename, imcell = None, imsize = None, niter
     clean_parameters['pbcor'] = True # create both pbcorrected and uncorrected images
     clean_parameters['restoration'] = True
     clean_parameters['restoringbeam'] = 'common' # '%sarcsec'%(synbeam) # Automatically estimate a common beam shape/size appropriate for all planes.
-    #clean_parameters['weighting'] = 'briggs'
-    #clean_parameters['robust'] = '2.0' # robust = -2.0 maps to A=1,B=0 or uniform weighting. robust = +2.0 maps to natural weighting. (robust=0.5 is equivalent to robust=0.0 in AIPS IMAGR.)
-    clean_parameters['robust'] = robust
+    clean_parameters['weighting'] = weighting # 'briggs'
+    clean_parameters['robust'] = robust # robust = -2.0 maps to A=1,B=0 or uniform weighting. robust = +2.0 maps to natural weighting. (robust=0.5 is equivalent to robust=0.0 in AIPS IMAGR.)
     clean_parameters['nterms'] = 1 # nterms must be ==1 when deconvolver='hogbom' is chosen
-    #clean_parameters['chanchunks'] = -1 # This feature is experimental and may have restrictions on how chanchunks is to be chosen. For now, please pick chanchunks so that nchan/chanchunks is an integer. # 20230901 not valid anymore for casa 6.4.1
+    if _version_less_than(casa_version_str, '6.0.0'):
+        clean_parameters['chanchunks'] = -1 # This feature is experimental and may have restrictions on how chanchunks is to be chosen. For now, please pick chanchunks so that nchan/chanchunks is an integer. 
     clean_parameters['uvtaper'] = uvtaper
     clean_parameters['interactive'] = False
     #clean_parameters['savemodel'] = 'virtual' # 'none', 'virtual', 'modelcolumn'. 'virtual' for simple gridding, 'modelcolumn' for gridder='awproject'.
@@ -1929,6 +1802,25 @@ def process_clean_mask(input_mask_cube, template_image_cube, output_mask_cube):
 
 
 
+# 
+# fix error "Error in selectData() : No MeasFrame specified for conversion of Frequency"
+# 
+def fix_zero_meas_freq_ref(vis):
+    # 
+    # Requires CASA module/function tb.
+    # 
+    set_casalog_origin('fix_zero_meas_freq_ref')
+    # 
+    tb.open(vis+os.sep+'SPECTRAL_WINDOW', nomodify=False)
+    val = tb.getcell('MEAS_FREQ_REF', 0)
+    if val == 0:
+        tb.putcell('MEAS_FREQ_REF', 0, 1) # 1 for LSRK, see "http://www.eso.org/~jagonzal/telcal/antenna_position/online-antenna-position/analysis_scripts/plotbandpass3.py"
+    tb.close()
+    # 
+    restore_casalog_origin()
+
+
+
 
 
 
@@ -1956,7 +1848,9 @@ def dzliu_clean(dataset_ms,
                 line_velocity_resolution = None, 
                 continuum_clean_threshold = 3.5, 
                 line_clean_threshold = 3.5, 
+				weighting = 'natural', 
                 robust = 2.0, 
+                uvtaper = [], 
                 timebin = '30s', 
                 max_imsize = None, 
                 skip_split = False, 
@@ -2031,7 +1925,14 @@ def dzliu_clean(dataset_ms,
     
     # 
     # 20210315 fix zero rest frequency
-    # 20230901 no need this anymore
+    #fix_zero_rest_frequency(dataset_ms)
+    
+    # 
+    # 20220615 fix zero meas freq ref
+    #fix_zero_meas_freq_ref(dataset_ms)
+	
+	# 
+	# 20230901 no need this anymore
     #fix_zero_rest_frequency(dataset_ms)
     
     # 
@@ -2086,6 +1987,7 @@ def dzliu_clean(dataset_ms,
             phasecenter = phasecenter, 
             beamsize = beamsize, 
             max_imsize = max_imsize, 
+            weighting = weighting, robust = robust, uvtaper = uvtaper, 
             #reffreq = reffreq, 
         )
         #
@@ -2106,7 +2008,7 @@ def dzliu_clean(dataset_ms,
                 phasecenter = phasecenter, threshold = threshold, 
                 pblimit = 0.05, pbmask = 0.05, 
                 beamsize = beamsize, max_imsize = max_imsize, 
-                robust = robust, 
+                weighting = weighting, robust = robust, uvtaper = uvtaper, 
                 #reffreq = reffreq, 
             )
     
@@ -2151,6 +2053,7 @@ def dzliu_clean(dataset_ms,
             phasecenter = phasecenter, 
             beamsize = beamsize, 
             max_imsize = max_imsize, 
+            weighting = weighting, robust = robust, uvtaper = uvtaper, 
         )
         #
         # Compute rms in the dirty image
@@ -2169,7 +2072,7 @@ def dzliu_clean(dataset_ms,
                 phasecenter = phasecenter, threshold = threshold, 
                 pblimit = 0.05, pbmask = 0.05, 
                 beamsize = beamsize, max_imsize = max_imsize, 
-                robust = robust, 
+                weighting = weighting, robust = robust, uvtaper = uvtaper, 
             )
 
 
@@ -2195,21 +2098,41 @@ def test_dzliu_clean():
 #   main   #
 ############
 
-dzliu_main_func_name = 'dzliu_clean' # make sure this is the right main function in this script file
+# dzliu_main_func_name = 'dzliu_clean' # make sure this is the right main function in this script file
 
-if __name__ == '__main__':
-    if 'casa' in globals():
-        # We are already in CASA and are called via execfile
-        dzliu_main_func = globals()[dzliu_main_func_name]
-        dzliu_main_func(globals())
-    else:
-        print('Please run this in CASA via:')
-        print('(Python2)')
-        print('    execfile(\'%s\')'%(os.path.basename(__file__)))
-        print('(Python3)')
-        print('    from %s import %s'%(re.sub(r'\.py$', r'', os.path.basename(__file__)), dzliu_main_func_name) )
-        print('    %s(globals())'%(dzliu_main_func_name) )
-        raise Exception('Please see message above.')
+# if __name__ == '__main__':
+#     if 'casa' in globals() or 'casalog' in globals():
+#         # We are already in CASA
+#         dzliu_main_func = globals()[dzliu_main_func_name]
+#         dzliu_main_func(globals())
+#     else:
+#         # We are in command line, need to launch CASA
+#         import distutils.spawn
+#         if distutils.spawn.find_executable("casa") is None:
+#             raise Exception('Error! CASA is not found by distutils.spawn.find_executable!')
+#         # Read user input args
+#         if len(sys.argv) <= 2:
+#             print('Usage:')
+#             print('    ./dzliu_clean.py INPUT_DATASET.ms make_line_cube=False make_continuum=True')
+#             sys.exit(255)
+#         input_dataset_ms = sys.argv[1]
+#         for i in range(2, len(sys.argv)):
+#             if sys.argv[i].find('=') >= 0:
+#                 varname, varvalue = sys.argv[i].split('=')
+#                 if varvalue == 'False':
+#                     varvalue = False
+#                 elif varvalue == 'True':
+#                     varvalue = True
+#         # Prepare to launch CASA
+#         print('Launching CASA and running this script:')
+#         command = 'export PYTHONPATH={}:${{PYTHONPATH}}; cd "{}"; '.format(
+#             script_path, os.getcwd())
+#         if sys.version_info.major == 2:
+#             command += 'casa --nogui --log2term -c "execfile(\\\"{0}\\\")"'.format(os.path.abspath(__file__))
+#         elif sys.version_info.major >= 3:
+#             command += 'casa --nogui --log2term -c "exec(compile(open(\\\"{0}\\\").read(), \\\"{0}\\\", \\\"exec\\\"), globals(), locals())"'.format(os.path.abspath(__file__))
+#         print(command)
+#         os.system(command)
 
 
 

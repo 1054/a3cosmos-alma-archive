@@ -2,6 +2,10 @@
 # 
 # This needs to be run in CASA
 # 
+# Functions: 
+#     dzliu_concat
+#     dzliu_concat_uvfits
+# 
 # CASA modules/functions used:
 #     tb, casalog, concat, inp, saveinputs
 # 
@@ -9,28 +13,35 @@
 #     sys.path.append('/Users/dzliu/Cloud/Github/Crab.Toolkit.CASA/lib/python')
 #     import dzliu_concat; reload(dzliu_concat); dzliu_concat.dzliu_concat(dataset_ms)
 # 
+# Last updates
+#     20260611: check mosaic part duplication
+# 
 from __future__ import print_function
 import os, sys, re, json, copy, timeit, shutil
 import numpy as np
-try:
-    from taskinit import casalog, tbtool, tb #, ms, iatool
-except:
-    from casatasks import casalog
-    from casatools import table
-    tbtool = table
-    tb = tbtool()
+#from taskinit import casalog, tb #, ms, iatool
 #from taskinit import casac
 #tb = casac.table
 #from __casac__.table import table as tb
 #from recipes import makepb, pixelmask2cleanmask
-import casadef
+#import casadef
+try:
+    import casadef
+    casa_version_str = casadef.casa_version
+except:
+    from casatools import utils as casatools_utils
+    casa_version_str = casatools_utils.utils().version_string().replace('-','.')
 def version_tuple(version_str):
     return tuple(map(int, (version_str.split("."))))
 def version_less_than(version_str, compared_version_str):
     return version_tuple(version_str) < version_tuple(compared_version_str)
 def version_greater_equal(version_str, compared_version_str):
     return version_tuple(version_str) >= version_tuple(compared_version_str)
-if version_less_than(casadef.casa_version, '6.0.0'):
+if version_less_than(casa_version_str, '6.0.0'):
+    # 
+    from taskinit import casalog
+    from taskinit import tb
+    # 
     #from __main__ import default, inp, saveinputs
     ##import task_tclean; task_tclean.tclean # this is what tclean.py calls
     ##import tclean
@@ -49,9 +60,13 @@ if version_less_than(casadef.casa_version, '6.0.0'):
     imstat = imstat_cli_()
 else:
     # see CASA 6 updates here: https://alma-intweb.mtk.nao.ac.jp/~eaarc/UM2018/presentation/Nakazato.pdf
+    from casatasks import casalog as casalog2
     from casatasks import tclean, mstransform, exportfits, concat, split, imstat
     #from casatasks import sdbaseline
     #from casatools import ia
+    from casatools import table as tb2
+    casalog = casalog2
+    tb = tb2()
 
 
 
@@ -88,6 +103,22 @@ def dzliu_concat(vis,
     if output_dir != '.':
         if not os.path.isdir(output_dir):
             os.makedirs(output_dir)
+
+    # check mosaic part duplication (20260611)
+    # for example, if "split_Field-1_spw3_width17kms.ms", "split_Field-1_spw3_width17kms_mosaic_1.ms", "split_Field-1_spw3_width17kms_mosaic_2.ms"
+    # are all in the vis list, then only take "split_Field-1_spw3_width17kms.ms".
+    if isinstance(vis, (list, tuple)):
+        vis_list = list(vis)
+        vis_list2 = []
+        for vis_item in vis_list:
+            name_match = re.match(r'(.*)(_mosaic_[0-9]+)\.ms', vis_item)
+            if name_match:
+                mosaic_ms = name_match.group(1)+'.ms'
+                if mosaic_ms in vis_list:
+                    continue
+            vis_list2.append(vis_item)
+        if len(vis_list2) > 0:
+            vis = vis_list2
     
     # then concatenate
     concat_parameters = {}

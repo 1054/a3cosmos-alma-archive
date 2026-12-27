@@ -316,6 +316,9 @@ for (( i = 0; i < ${#list_of_datasets[@]}; i++ )); do
             echo_output "casa-ms-split -vis calibrated.ms -width ${width} -timebin 30 ${trim_chan_args[*]} ${unflag_edge_chan_args[*]} -step split exportuvfits gildas ${overwrite_args[*]} | tee casa-ms-split.log"
             casa-ms-split -vis calibrated.ms -width ${width} -do-not-restrict-width -timebin 30 ${trim_chan_args[*]} ${unflag_edge_chan_args[*]} -step split exportuvfits gildas ${overwrite_args[*]} 2>&1 | tee casa-ms-split.log
         fi
+        # 20261224: 
+        #echo_output "casa-ms-split-in-one-go -vis calibrated.ms -width ${width} -timebin 30 ${trim_chan_args[*]} ${unflag_edge_chan_args[*]} -step split exportuvfits gildas ${overwrite_args[*]} | tee casa-ms-split.log"
+        #casa-ms-split-in-one-go -vis calibrated.ms -width ${width} -do-not-restrict-width -timebin 30 ${trim_chan_args[*]} ${unflag_edge_chan_args[*]} -step split exportuvfits gildas ${overwrite_args[*]} 2>&1 | tee casa-ms-split.log
     else
         echo_output "Warning! Found split_*_width${width_str}_SP.uvt files! Will not re-run casa-ms-split!"
     fi

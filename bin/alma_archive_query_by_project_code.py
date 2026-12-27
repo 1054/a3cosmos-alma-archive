@@ -186,8 +186,8 @@ for project_code in project_codes:
             query_result['Observation date'] = Time(query_result['t_min'], format='mjd').to_value(format='isot') # MJD to ISO
             query_result['Integration'] = query_result['t_exptime'] # seconds
             query_result['Band'] = query_result['band_list']
-            query_result['Array'] = []
-            for antenna_array_str in range(query_result['antenna_arrays']):
+            array_list = []
+            for antenna_array_str in query_result['antenna_arrays']:
                 antenna_prefix_str = antenna_array_str.split(' ')[0].split(':')[0][0:1]
                 antenna_tag_str = antenna_array_str.split(' ')[0].split(':')[1][0:2]
                 if antenna_tag_str in ['CM']: 
@@ -199,8 +199,9 @@ for project_code in project_codes:
                 else: 
                     # e.g. A001:DV07 A002:DA46 A003:DV12 A006:DA61 A007:DV05 A008:DA42 A009:DV18 A010:DA50 ......
                     antenna_tag = '12m' # DV' 'DA' 'PM'
-                query_result['Array'].append(antenna_tag)
+                array_list.append(antenna_tag)
                 # 12m DA DV, 7m CM, TP PM (20250825 fixed TP identification)
+            query_result['Array'] = array_list
             query_result['Mosaic'] = ['True' if (t == 'T' or t == True) else 'False' for t in query_result['is_mosaic']]
         else:
             print('Error! query_result columns are not recognized! The souce code needs to be updated!')
